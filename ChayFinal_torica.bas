@@ -526,8 +526,13 @@ Sub MAIN_EXPORT(folderPath As String)
 
     ' --- Export tung nhanh ---
     For Each key In dictPair.Keys
-        Call Export_To_Mau(dictPair, key, arrCenter, dictC, dictRemainCenter)
+        If CStr(key) <> "__DSHH__" Then
+            Call Export_To_Mau(dictPair, key, arrCenter, dictC, dictRemainCenter)
+        End If
     Next key
+
+    ' Log DSHH only after all branches have finished allocating column F.
+    Call Log_DSHH_Remain(dictPair)
 
     ' --- Ghi lai remain vao arrCenter, flush xuong sheet ---
     For i = 1 To UBound(arrCenter, 1)
@@ -574,6 +579,59 @@ Function BuildDictCenter(arrCenter As Variant) As Object
 
     Set BuildDictCenter = dictC
 End Function
+
+Private Sub Log_DSHH_Remain(dictPair As Object)
+    Dim dictDSHH As Object
+    Dim dictNhanh As Object
+    Dim rec As Object
+    Dim pending As Collection
+    Dim nhanh As Variant
+    Dim key As Variant
+    Dim item As Variant
+    Dim soToKhai As String
+    Dim logArr() As Variant
+    Dim i As Long
+    Dim j As Long
+    Dim wsLog As Worksheet
+    Dim lrLog As Long
+
+    If Not dictPair.Exists("__DSHH__") Then Exit Sub
+    Set dictDSHH = dictPair("__DSHH__")
+    If dictDSHH Is Nothing Then Exit Sub
+    Set pending = New Collection
+
+    For Each nhanh In dictDSHH.Keys
+        Set dictNhanh = dictDSHH(nhanh)
+        soToKhai = ""
+        If dictPair.Exists(CStr(nhanh)) Then
+            soToKhai = CStr(dictPair(CStr(nhanh))("SoToKhai"))
+        End If
+
+        For Each key In dictNhanh.Keys
+            For Each rec In dictNhanh(key)
+                If CDbl(rec("Qty")) <> 0 Then
+                    ' A2:J51 is read with GetRows: row index 0 = worksheet row 2.
+                    pending.Add Array(soToKhai, key, CDbl(rec("Qty")), _
+                        "DSHH CON SO LUONG CHUA PHAN BO", Empty, CLng(rec("Row")) + 2)
+                End If
+            Next rec
+        Next key
+    Next nhanh
+
+    If pending.Count = 0 Then Exit Sub
+
+    ReDim logArr(1 To pending.Count, 1 To 6)
+    For i = 1 To pending.Count
+        item = pending(i)
+        For j = 1 To 6
+            logArr(i, j) = item(j - 1)
+        Next j
+    Next i
+
+    Set wsLog = ThisWorkbook.Sheets("Log_ToMau")
+    lrLog = wsLog.Cells(wsLog.Rows.Count, "A").End(xlUp).Row + 1
+    wsLog.Range("A" & lrLog).Resize(pending.Count, 6).Value = logArr
+End Sub
 
 Sub Export_To_Mau( _
     dictPair As Object, _
