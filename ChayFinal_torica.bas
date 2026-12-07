@@ -1675,17 +1675,23 @@ End Function
 Private Function NgayRaKho(ByVal thoiDiemTK As Date, ByVal ngayPhieu As Date, _
         ByVal phieuTheoToKhai As Boolean, ByVal raKhoTruoc As Date) As Date
     Dim gioTKTrenPhieu As Date
+    Dim raKho As Date
     gioTKTrenPhieu = ngayPhieu + TimeSerial(Hour(thoiDiemTK), Minute(thoiDiemTK), Second(thoiDiemTK))
 
     If phieuTheoToKhai Then
-        NgayRaKho = DateAdd("n", 5, thoiDiemTK)
+        raKho = DateAdd("n", 5, thoiDiemTK)
     ElseIf DateValue(thoiDiemTK) < ngayPhieu Then
-        NgayRaKho = ngayPhieu + TimeSerial(9, 0, 0)
+        raKho = ngayPhieu + TimeSerial(9, 0, 0)
     ElseIf raKhoTruoc >= gioTKTrenPhieu And raKhoTruoc < ngayPhieu + 1 Then
-        NgayRaKho = raKhoTruoc
+        raKho = raKhoTruoc
     Else
-        NgayRaKho = DateAdd("n", 10, gioTKTrenPhieu)
+        raKho = DateAdd("n", 10, gioTKTrenPhieu)
     End If
+
+    If Int(raKho) = Int(raKhoTruoc) And raKho < raKhoTruoc Then
+        raKho = raKhoTruoc
+    End If
+    NgayRaKho = raKho
 End Function
 
 Private Sub GanNgayXuatMau(ByVal info As Object, ByVal phieuTheoToKhai As Boolean, _
