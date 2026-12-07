@@ -37,7 +37,6 @@ Sub xuatdulieu_FAST()
     Next fd1
 
     SpeedOff
-    Call ChinhNgayRaKho_KhongLui(wsMAU)
     MsgBox "Hoan thanh xuat nhieu !!!"
 End Sub
 
@@ -56,7 +55,6 @@ Sub checkitem_FAST()
     Call Vasscm_Mot_Folder(duongdan)
 
     SpeedOff
-    Call ChinhNgayRaKho_KhongLui(wsMAU)
     MsgBox "Chuc mung ban da check xong !!!"
 End Sub
 ' ============================================================
@@ -490,11 +488,28 @@ Sub MAIN_EXPORT(folderPath As String)
     Dim key             As Variant
     Dim i               As Long
 
+    Dim tenFolder As String
+    Dim phieuTheoToKhai As Boolean
+    tenFolder = CreateObject("Scripting.FileSystemObject").GetFolder(folderPath).Name
+    phieuTheoToKhai = InStr(1, tenFolder, "SVWS", vbTextCompare) > 0 Or _
+                      InStr(1, tenFolder, "SDVN", vbTextCompare) > 0
+
     Application.StatusBar = "MAIN_EXPORT: " & folderPath
+
+    ' --- Doc To Khai + DSHH ---
+    Set dictPair = GhepToKhai_DSHH_ADO(folderPath)
+
+    With ThisWorkbook.Sheets("Log_ToMau")
+        .Range("A1:F1").Value = Array("SO TO KHAI", "KEY", "SL CON DU", "TRANG THAI", "CENTER ROW", "DSHH ROW")
+    End With
 
     ' --- Load Center ---
     lrC = wsCenter.Cells(wsCenter.Rows.Count, "D").End(xlUp).Row
-    If lrC < 4 Then Exit Sub
+    If lrC < 4 Then
+        Call Log_DSHH_Remain(dictPair)
+        Application.StatusBar = False
+        Exit Sub
+    End If
 
     arrCenter = wsCenter.Range("A4:J" & lrC).Value
 
@@ -515,19 +530,10 @@ Sub MAIN_EXPORT(folderPath As String)
         End If
     Next i
 
-    ' --- Doc To Khai + DSHH ---
-    Set dictPair = GhepToKhai_DSHH_ADO(folderPath)
-
-    ' --- Clear Log_ToMau 1 lan duy nhat truoc vong lap ---
-    With ThisWorkbook.Sheets("Log_ToMau")
-        '.Cells.ClearContents
-        .Range("A1:F1").Value = Array("SO TO KHAI", "KEY", "SL CON DU", "TRANG THAI", "CENTER ROW", "DSHH ROW")
-    End With
-
     ' --- Export tung nhanh ---
     For Each key In dictPair.Keys
         If CStr(key) <> "__DSHH__" Then
-            Call Export_To_Mau(dictPair, key, arrCenter, dictC, dictRemainCenter)
+            Call Export_To_Mau(dictPair, key, arrCenter, dictC, dictRemainCenter, phieuTheoToKhai)
         End If
     Next key
 
@@ -629,7 +635,7 @@ Private Sub Log_DSHH_Remain(dictPair As Object)
     Next i
 
     Set wsLog = ThisWorkbook.Sheets("Log_ToMau")
-    lrLog = wsLog.Cells(wsLog.Rows.Count, "A").End(xlUp).Row + 1
+    lrLog = wsLog.Cells(wsLog.Rows.Count, "D").End(xlUp).Row + 1
     wsLog.Range("A" & lrLog).Resize(pending.Count, 6).Value = logArr
 End Sub
 
@@ -638,7 +644,8 @@ Sub Export_To_Mau( _
     key_dictPair As Variant, _
     arrCenter As Variant, _
     dictC As Object, _
-    dictRemainCenter As Object)
+    dictRemainCenter As Object, _
+    Optional ByVal phieuTheoToKhai As Boolean = False)
 
     Dim dictDSHH           As Object
     Dim dictD              As Object
@@ -692,6 +699,12 @@ Sub Export_To_Mau( _
     Dim bestRemain         As Double
     Dim tmpRemain          As Double
 
+    Dim lr As Long
+    Dim raKhoTruoc As Date
+    With ThisWorkbook.Sheets("MAU")
+        lr = .Cells(.Rows.Count, "D").End(xlUp).Row + 1
+        Call TryDocNgayGio(.Cells(lr - 1, "T").Value, raKhoTruoc)
+    End With
     Set wsLog = ThisWorkbook.Sheets("Log_ToMau")
 
     ' =====================================================
@@ -736,7 +749,7 @@ Sub Export_To_Mau( _
     ReDim outArr(1 To 100000, 1 To 26)
     outRow = 0
 
-    ReDim logArr(1 To 10000, 1 To 6)
+    ReDim logArr(1 To UBound(arrCenter, 1), 1 To 6)
     logCount = 0
 
     ' =====================================================
@@ -898,7 +911,8 @@ Sub Export_To_Mau( _
                     outRow = outRow + 1
 
                     outArr(outRow, 2) = sophieu
-                    outArr(outRow, 3) = thaythe(infoDict_Real("NgayXuat"))
+                    Call GanNgayXuatMau(infoDict_Real, phieuTheoToKhai, raKhoTruoc, _
+                                        outArr(outRow, 3), outArr(outRow, 20))
                     outArr(outRow, 4) = infoDict_Real("SoToKhai")
                     outArr(outRow, 5) = infoDict_Real("NgayToKhai")
                     outArr(outRow, 6) = "X2"
@@ -927,11 +941,6 @@ Sub Export_To_Mau( _
                     outArr(outRow, 18) = alloc
 
                     outArr(outRow, 19) = soLanGetOut_ThucTe
-
-                    outArr(outRow, 20) = _
-                        GhepngaygioCong1Gio( _
-                            infoDict_Real("GioToKhai"), _
-                            thaythe(infoDict_Real("NgayXuat")))
 
                     outArr(outRow, 25) = _
                         ConvertVNToUSNumber(infoDict_Real("SoKien"))
@@ -966,10 +975,6 @@ NEXT_CENTER_ROW:
 
                 logCount = logCount + 1
 
-                If logCount > UBound(logArr, 1) Then
-                    ReDim Preserve logArr(1 To logCount + 1000, 1 To 6)
-                End If
-
                 logArr(logCount, 1) = infoDict("SoToKhai")
                 logArr(logCount, 2) = k
                 logArr(logCount, 3) = remainC
@@ -994,9 +999,8 @@ NEXT_CENTER_ROW:
 
         With ThisWorkbook.Sheets("MAU")
 
-            Dim lr As Long
-
-            lr = .Cells(.Rows.Count, "D").End(xlUp).Row + 1
+            .Cells(lr, "C").Resize(outRow, 1).NumberFormat = "dd/mm/yyyy"
+            .Cells(lr, "T").Resize(outRow, 1).NumberFormat = "dd/mm/yyyy hh:mm:ss"
 
             .Range("A" & lr).Resize(outRow, 26).Value = outArr
 
@@ -1011,7 +1015,7 @@ NEXT_CENTER_ROW:
 
         Dim lrLog As Long
 
-        lrLog = wsLog.Cells(wsLog.Rows.Count, "A").End(xlUp).Row + 1
+        lrLog = wsLog.Cells(wsLog.Rows.Count, "D").End(xlUp).Row + 1
 
         wsLog.Range("A" & lrLog).Resize(logCount, 6).Value = logArr
 
@@ -1041,11 +1045,15 @@ Function GhepToKhai_DSHH_ADO(folderPath_1 As String) As Object
     Dim soToKhai        As String
     Dim ngayTK          As String
     Dim gioTK           As String
+    Dim thoiDiemTK      As Date
+    Dim needFallback    As Boolean
+    Dim arrFallback     As Variant
+    Dim branchKey       As Variant
     Dim soKien          As Variant
     Dim donViKien       As String
     Dim tongTrongLuong  As Variant
     Dim maSoThue        As String
-    Dim ngayxuat        As String
+    Dim ngayxuat        As Variant
     Dim shName          As String
 
     Dim r           As Long
@@ -1071,10 +1079,10 @@ Function GhepToKhai_DSHH_ADO(folderPath_1 As String) As Object
         ' =====================================================
         If FileMatch(fName, "dstkdu") Then
 
-            arrDSTKDU = ReadExcelHybrid(fullPath, "DSTKDU$", "A6:B6")
+            arrDSTKDU = ReadExcelHybrid(fullPath, "DSTKDU", "A6:B6")
 
             If IsArray(arrDSTKDU) Then
-                ngayxuat = Trim(arrDSTKDU(1, 0) & "")
+                ngayxuat = arrDSTKDU(1, 0)
             End If
 
         ' =====================================================
@@ -1083,65 +1091,70 @@ Function GhepToKhai_DSHH_ADO(folderPath_1 As String) As Object
         ElseIf FileMatch(fName, "to khai") Then
         
             shName = GetTokhaiSheet(fullPath)
-        
+            arrTokhai = Empty
             If shName <> "" Then
-        
                 arrTokhai = ReadExcelHybrid(fullPath, shName, "A1:AJ100")
-        
                 If IsArray(arrTokhai) Then
-        
-                    If Trim(arrTokhai(4, 3) & "") = "" Then
-                        arrTokhai = ReadExcelFallback(fullPath, "A1:AJ100")
-                    End If
-        
-                    If IsArray(arrTokhai) Then
-        
-                        ' =================================================
-                        ' NHANH:
-                        ' LAY TU O V4
-                        ' NEU RONG => NHANH 1
-                        ' =================================================
-                        nhanh = Trim$(arrTokhai(21, 3) & "")
-        
-                        If nhanh = "" Then
-                            nhanh = "1"
-                        End If
-        
-                        soToKhai = Trim$(arrTokhai(4, 3) & "")
-                        ngayTK = Left(arrTokhai(6, 7) & "", 10)
-                        gioTK = Right(arrTokhai(6, 7) & "", 8)
-        
-                        soKien = arrTokhai(10, 35)
-                        donViKien = arrTokhai(15, 35)
-                        tongTrongLuong = arrTokhai(10, 36)
-        
-                        maSoThue = Trim$(arrTokhai(7, 9) & "")
-        
-                        Debug.Print "TO KHAI:", fileName, _
-                                    "NHANH=" & nhanh, _
-                                    "SO TK=" & soToKhai
-        
-                        If Not dictPair.Exists(nhanh) Then
-        
-                            Set infoDict = CreateObject("Scripting.Dictionary")
-        
-                            infoDict.Add "SoToKhai", soToKhai
-                            infoDict.Add "NgayToKhai", ngayTK
-                            infoDict.Add "GioToKhai", gioTK
-                            infoDict.Add "SoKien", soKien
-                            infoDict.Add "DonViKien", donViKien
-                            infoDict.Add "TongTrongLuong", tongTrongLuong
-                            infoDict.Add "MaSoThue", maSoThue
-                            infoDict.Add "NgayXuat", ngayxuat
-        
-                            dictPair.Add nhanh, infoDict
-        
-                        End If
-        
-                    End If
-        
+                    If UBound(arrTokhai, 2) < 36 Then arrTokhai = Empty
                 End If
-        
+            End If
+
+            needFallback = True
+            If IsArray(arrTokhai) Then
+                needFallback = Len(Trim$(arrTokhai(4, 3) & "")) = 0 Or _
+                               Not TryDocNgayGio(arrTokhai(6, 7), thoiDiemTK)
+            End If
+            If needFallback Then
+                arrFallback = ReadExcelFallback(fullPath, "A1:AJ100", "TKN")
+                If IsArray(arrFallback) Then arrTokhai = arrFallback
+            End If
+
+            If IsArray(arrTokhai) Then
+                ' =================================================
+                ' NHANH:
+                ' LAY TU O V4
+                ' NEU RONG => NHANH 1
+                ' =================================================
+                nhanh = Trim$(arrTokhai(21, 3) & "")
+
+                If nhanh = "" Then
+                    nhanh = "1"
+                End If
+
+                soToKhai = Trim$(arrTokhai(4, 3) & "")
+                ngayTK = ""
+                gioTK = ""
+                If TryDocNgayGio(arrTokhai(6, 7), thoiDiemTK) Then
+                    ngayTK = Format$(thoiDiemTK, "dd/mm/yyyy")
+                    gioTK = Format$(thoiDiemTK, "hh:nn:ss")
+                End If
+
+                soKien = arrTokhai(10, 35)
+                donViKien = arrTokhai(15, 35)
+                tongTrongLuong = arrTokhai(10, 36)
+
+                maSoThue = Trim$(arrTokhai(7, 9) & "")
+
+                Debug.Print "TO KHAI:", fileName, _
+                            "NHANH=" & nhanh, _
+                            "SO TK=" & soToKhai
+
+                If Not dictPair.Exists(nhanh) Then
+
+                    Set infoDict = CreateObject("Scripting.Dictionary")
+
+                    infoDict.Add "SoToKhai", soToKhai
+                    infoDict.Add "ThoiDiemToKhai", arrTokhai(6, 7)
+                    infoDict.Add "NgayToKhai", ngayTK
+                    infoDict.Add "GioToKhai", gioTK
+                    infoDict.Add "SoKien", soKien
+                    infoDict.Add "DonViKien", donViKien
+                    infoDict.Add "TongTrongLuong", tongTrongLuong
+                    infoDict.Add "MaSoThue", maSoThue
+
+                    dictPair.Add nhanh, infoDict
+
+                End If
             End If
 
         ' =====================================================
@@ -1211,6 +1224,11 @@ Function GhepToKhai_DSHH_ADO(folderPath_1 As String) As Object
     Loop
 
     ' =====================================================
+    ' DSTKDU may be enumerated after the declaration files.
+    For Each branchKey In dictPair.Keys
+        dictPair(branchKey).Add "NgayXuat", ngayxuat
+    Next branchKey
+
     ' SAVE DSHH
     ' =====================================================
     Set dictPair("__DSHH__") = dictDSHH
@@ -1536,15 +1554,31 @@ FAIL:
     ReadExcelHybrid = Empty
 End Function
 
-Function ReadExcelFallback(filePath As String, rng As String) As Variant
+Function ReadExcelFallback(filePath As String, rng As String, Optional ByVal sheetName As String = "") As Variant
     Dim wb As Workbook
     Dim ws As Worksheet
+    Dim cells As Variant
+    Dim fields() As Variant
+    Dim r As Long
+    Dim c As Long
 
     On Error GoTo FAIL
     Application.Calculation = xlCalculationManual
     Set wb = Workbooks.Open(filePath, ReadOnly:=True, UpdateLinks:=False)
-    Set ws = wb.Sheets(1)
-    ReadExcelFallback = ws.Range(rng).Value
+    If sheetName = "" Then
+        ReadExcelFallback = wb.Sheets(1).Range(rng).Value
+    Else
+        Set ws = wb.Worksheets(sheetName)
+        cells = ws.Range(rng).Value
+        ' Match ADODB.GetRows: zero-based (field, record).
+        ReDim fields(0 To UBound(cells, 2) - 1, 0 To UBound(cells, 1) - 1)
+        For r = 1 To UBound(cells, 1)
+            For c = 1 To UBound(cells, 2)
+                fields(c - 1, r - 1) = cells(r, c)
+            Next c
+        Next r
+        ReadExcelFallback = fields
+    End If
     wb.Close False
     Exit Function
 FAIL:
@@ -1594,6 +1628,94 @@ End Function
 Function thaythe(o As Variant) As String
     thaythe = Replace(CStr(o), ".", "/", , , vbTextCompare)
 End Function
+
+Private Function TryDocNgayGio(ByVal raw As Variant, ByRef result As Date) As Boolean
+    Dim text As String, phanNgay As String, phanGio As String
+    Dim p() As String, pos As Long
+    Dim nam As Long, thang As Long, ngay As Long
+    Dim value As Date
+
+    result = 0
+    On Error GoTo SaiDinhDang
+    If VarType(raw) = vbDate Or (VarType(raw) <> vbString And IsNumeric(raw)) Then
+        value = CDate(raw)
+    Else
+        ' Parse day/month/year explicitly, independent of Windows short-date settings.
+        text = Replace(Replace(CStr(raw), vbCr, " "), vbLf, " ")
+        text = Trim$(Replace(Replace(text, ChrW(160), " "), vbTab, " "))
+        text = Replace(text, "T", " ")
+        pos = InStr(text, " ")
+        phanNgay = text
+        If pos > 0 Then
+            phanNgay = Left$(text, pos - 1)
+            phanGio = Trim$(Mid$(text, pos + 1))
+        End If
+        p = Split(Replace(Replace(phanNgay, ".", "/"), "-", "/"), "/")
+        If UBound(p) <> 2 Then Exit Function
+        thang = CLng(p(1))
+        If Len(p(0)) = 4 Then
+            nam = CLng(p(0))
+            ngay = CLng(p(2))
+        Else
+            nam = CLng(p(2))
+            ngay = CLng(p(0))
+        End If
+        value = DateSerial(nam, thang, ngay)
+        If Year(value) <> nam Or Month(value) <> thang Or Day(value) <> ngay Then Exit Function
+        If Len(phanGio) > 0 Then value = value + TimeValue(phanGio)
+    End If
+
+    If value < 1 Then Exit Function
+    result = value
+    TryDocNgayGio = True
+SaiDinhDang:
+End Function
+
+Private Function NgayRaKho(ByVal thoiDiemTK As Date, ByVal ngayPhieu As Date, _
+        ByVal phieuTheoToKhai As Boolean, ByVal raKhoTruoc As Date) As Date
+    Dim gioTKTrenPhieu As Date
+    gioTKTrenPhieu = ngayPhieu + TimeSerial(Hour(thoiDiemTK), Minute(thoiDiemTK), Second(thoiDiemTK))
+
+    If phieuTheoToKhai Then
+        NgayRaKho = DateAdd("n", 5, thoiDiemTK)
+    ElseIf DateValue(thoiDiemTK) < ngayPhieu Then
+        NgayRaKho = ngayPhieu + TimeSerial(9, 0, 0)
+    ElseIf raKhoTruoc >= gioTKTrenPhieu And raKhoTruoc < ngayPhieu + 1 Then
+        NgayRaKho = raKhoTruoc
+    Else
+        NgayRaKho = DateAdd("n", 10, gioTKTrenPhieu)
+    End If
+End Function
+
+Private Sub GanNgayXuatMau(ByVal info As Object, ByVal phieuTheoToKhai As Boolean, _
+        ByRef raKhoTruoc As Date, ByRef cotC As Variant, ByRef cotT As Variant)
+    Dim thoiDiemTK As Date, ngayPhieu As Date
+    Dim coNgayTK As Boolean
+
+    If info.Exists("ThoiDiemToKhai") Then
+        coNgayTK = TryDocNgayGio(info("ThoiDiemToKhai"), thoiDiemTK)
+    Else
+        coNgayTK = TryDocNgayGio(info("NgayToKhai") & " " & info("GioToKhai"), thoiDiemTK)
+    End If
+    If phieuTheoToKhai Then
+        If coNgayTK Then ngayPhieu = DateValue(thoiDiemTK)
+    Else
+        If TryDocNgayGio(info("NgayXuat"), ngayPhieu) Then
+            ngayPhieu = DateValue(ngayPhieu)
+        Else
+            cotC = info("NgayXuat")
+        End If
+    End If
+
+    If ngayPhieu > 0 Then cotC = ngayPhieu
+    If coNgayTK And ngayPhieu > 0 Then
+        raKhoTruoc = NgayRaKho(thoiDiemTK, ngayPhieu, phieuTheoToKhai, raKhoTruoc)
+        cotT = raKhoTruoc
+    Else
+        raKhoTruoc = 0
+        cotT = "Loi dinh dang"
+    End If
+End Sub
 
 Function ChuanHoaNgay(ngayStr As String) As Date
     Dim p() As String
